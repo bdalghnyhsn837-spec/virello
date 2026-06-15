@@ -1,0 +1,116 @@
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin" ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "moderator"
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && (request.auth.uid == userId);
+    }
+
+    // --- Collections ---
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId) || isAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read, update: if isSignedIn() && resource.data.receiverId == request.auth.uid;
+      allow create: if isSignedIn();
+    }
+
+    match /verificationRequests/{requestId} {
+      allow read, update: if isAdmin();
+      allow create: if isSignedIn();
+    }
+
+    match /reports/{reportId} {
+      allow read, update: if isAdmin();
+      allow create: if isSignedIn();
+    }
+
+    match /posts/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (
+        isOwner(resource.data.authorId) || 
+        isAdmin() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'viewsCount', 'repostsCount', 'sharesCount', 'reactions'])
+      );
+      allow delete: if isSignedIn() && (isOwner(resource.data.authorId) || isAdmin());
+    }
+
+    match /reels/{reelId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (
+        isOwner(resource.data.authorId) || 
+        isAdmin() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'viewsCount'])
+      );
+      allow delete: if isSignedIn() && (isOwner(resource.data.authorId) || isAdmin());
+    }
+
+    match /stories/{storyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow delete: if isSignedIn() && (isOwner(resource.data.authorId) || isAdmin());
+    }
+    
+    match /conversations/{conversationId} {
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && (get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants.hasAny([request.auth.uid]) || isAdmin());
+        allow create: if isSignedIn();
+      }
+    }
+
+    match /groups/{groupId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (request.auth.uid in resource.data.admins || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'membersCount']));
+      allow delete: if isSignedIn() && (request.auth.uid == resource.data.ownerId || isAdmin());
+    }
+
+    match /groupRequests/{requestId} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isAdmin() || request.auth.uid in get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.admins);
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin() || (isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.admins);
+    }
+
+    match /pages/{pageId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (request.auth.uid in resource.data.admins || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount']));
+      allow delete: if isSignedIn() && (request.auth.uid == resource.data.ownerId || isAdmin());
+    }
+
+    match /events/{eventId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (isOwner(resource.data.creatorId) || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendees', 'goingCount', 'interested', 'interestedCount']));
+      allow delete: if isSignedIn() && (isOwner(resource.data.creatorId) || isAdmin());
+    }
+
+    match /liveStreams/{streamId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (isOwner(resource.data.hostId) || isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerCount', 'status']));
+      allow delete: if isAdmin();
+    }
+  }
+}
